@@ -1,0 +1,161 @@
+name: Security Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  # Go application security scanning
+  go-security:
+    name: Go Security Analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+
+      - name: Run gosec (Go Security Checker)
+        uses: securego/gosec@master
+        with:
+          args: ./...
+        env:
+          GOFLAGS: "-mod=mod"
+        working-directory: app
+
+      - name: Run govulncheck (Vulnerability Scanner)
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+        working-directory: app
+
+      - name: Run staticcheck
+        uses: dominikh/staticcheck-action@v1
+        with:
+          working-directory: app
+
+  # Terraform security scanning
+  terraform-security:
+    name: Terraform Security Analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run Trivy (Terraform misconfiguration scan)
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: config
+          scan-ref: terraform/
+          format: table
+          exit-code: "1"
+          severity: HIGH,CRITICAL
+
+      - name: Run tfsec
+        uses: aquasecurity/tfsec-action@v1.0.3
+        with:
+          working_directory: terraform
+          soft_fail: false
+
+      - name: Run Checkov (Policy-as-Code)
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: terraform/
+          framework: terraform
+          quiet: true
+          soft_fail: false
+
+  # Container image security scanning
+  container-security:
+    name: Container Image Security
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t ext-proc-filter:${{ github.sha }} ./app
+
+      - name: Run Trivy (Container vulnerability scan)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ext-proc-filter:${{ github.sha }}
+          format: table
+          exit-code: "1"
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+
+      - name: Run Trivy (Container SBOM)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ext-proc-filter:${{ github.sha }}
+          format: cyclonedx
+          output: sbom.json
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: container-sbom
+          path: sbom.json
+
+  # Kubernetes manifest security scanning
+  kubernetes-security:
+    name: Kubernetes Manifest Security
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run Trivy (Kubernetes misconfiguration scan)
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: config
+          scan-ref: kubernetes/
+          format: table
+          exit-code: "1"
+          severity: HIGH,CRITICAL
+
+      - name: Run Kubescape
+        uses: kubescape/github-action@main
+        with:
+          files: kubernetes/*.yaml
+          frameworks: NSA,MITRE
+          severity-threshold: high
+
+  # Secret scanning
+  secret-scanning:
+    name: Secret Detection
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Dependency review (for PRs)
+  dependency-review:
+    name: Dependency Review
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Dependency Review
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high

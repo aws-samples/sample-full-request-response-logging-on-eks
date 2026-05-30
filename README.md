@@ -30,11 +30,16 @@ Client --> NLB --> Istio Ingress Gateway (Envoy) --> Backend Service
 
 ```
 .
+├── .github/
+│   └── workflows/
+│       └── security.yml        # Security scanning pipeline (SAST, containers, IaC)
 ├── app/                        # Application source code
 │   ├── grpc_server.go          # ext_proc gRPC server (main application)
 │   ├── Dockerfile              # Multi-stage build (golang -> alpine)
 │   ├── go.mod                  # Go module dependencies
 │   └── go.sum
+├── images/                     # Documentation images
+│   └── ext_proc.png            # Architecture diagram
 ├── kubernetes/                 # Kubernetes manifests
 │   ├── deployment.yaml         # Deployment + Service for ext_proc server
 │   ├── envoy-go.yaml           # EnvoyFilter CR to wire ext_proc into Istio ingress
@@ -44,7 +49,6 @@ Client --> NLB --> Istio Ingress Gateway (Envoy) --> Backend Service
 │   ├── variables.tf            # Configurable inputs
 │   ├── versions.tf             # Provider version constraints
 │   └── outputs.tf              # Cluster and ECR outputs
-├── .github/
 ├── .gitignore
 └── README.md
 ```
