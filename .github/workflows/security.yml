@@ -27,10 +27,10 @@ jobs:
       - name: Run gosec (Go Security Checker)
         uses: securego/gosec@master
         with:
-          args: ./...
+          args: -exclude-dir=vendor ./...
+          working-directory: app
         env:
           GOFLAGS: "-mod=mod"
-        working-directory: app
 
       - name: Run govulncheck (Vulnerability Scanner)
         run: |
@@ -42,6 +42,7 @@ jobs:
         uses: dominikh/staticcheck-action@v1
         with:
           working-directory: app
+          install-go: false
 
   # Terraform security scanning
   terraform-security:
