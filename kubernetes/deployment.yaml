@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ext-proc-server
+  labels:
+    app: ext-proc-server
+spec:
+  replicas: 1  # Scale for HA
+  selector:
+    matchLabels:
+      app: ext-proc-server
+  template:
+    metadata:
+      labels:
+        app: ext-proc-server
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: ext-proc
+        image: <ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/ext-proc-filter:<TAG>
+        ports:
+        - containerPort: 18080
+          name: grpc
+          protocol: TCP
+        securityContext:
+          runAsNonRoot: true
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+        readinessProbe:
+          grpc:
+            port: 18080
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        livenessProbe:
+          grpc:
+            port: 18080
+          initialDelaySeconds: 10
+          periodSeconds: 15
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ext-proc-service
+spec:
+  type: ClusterIP
+  ports:
+  - port: 18080
+    targetPort: 18080
+    protocol: TCP
+    name: grpc
+  selector:
+    app: ext-proc-server
