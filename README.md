@@ -42,7 +42,7 @@ Client --> NLB --> Istio Ingress Gateway (Envoy) --> Backend Service
 │   └── ext_proc.png            # Architecture diagram
 ├── kubernetes/                 # Kubernetes manifests
 │   ├── deployment.yaml         # Deployment + Service for ext_proc server
-│   ├── envoy-go.yaml           # EnvoyFilter CR to wire ext_proc into Istio ingress
+│   ├── envoy-filter.yaml       # EnvoyFilter CR to wire ext_proc into Istio ingress
 │   └── test-httpbin.yaml       # httpbin backend + Gateway/VirtualService for testing
 ├── terraform/                  # Infrastructure as Code (EKS + ECR)
 │   ├── main.tf                 # EKS Auto Mode, VPC, ECR, Istio via Helm
@@ -98,7 +98,7 @@ kubectl create namespace istio-ingress
 # Install the Istio ingress gateway via Helm
 helm install istio-ingress istio/gateway \
   --namespace istio-ingress \
-  --version 1.27.1 \
+  --version 1.29.1 \
   --set labels.istio=ingressgateway \
   --set "service.annotations.service\.beta\.kubernetes\.io/aws-load-balancer-type=external" \
   --set "service.annotations.service\.beta\.kubernetes\.io/aws-load-balancer-nlb-target-type=ip" \
@@ -126,7 +126,7 @@ EXT_PROC_IMAGE=$(terraform -chdir=terraform output -raw ecr_image)
 sed "s|<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/ext-proc-filter:<TAG>|${EXT_PROC_IMAGE}|" \
   kubernetes/deployment.yaml | kubectl apply -f -
 
-kubectl apply -f kubernetes/envoy-go.yaml
+kubectl apply -f kubernetes/envoy-filter.yaml
 ```
 
 > **Tip:** If you prefer to keep the image URI in the manifest, run the same `sed` with `-i` (`sed -i.bak ...` on macOS) — just don't commit the rendered result.
@@ -209,7 +209,7 @@ terraform apply -var="cluster_name=my-cluster" -var="region=us-west-2"
 |------|---------|-------------|
 | `--grpcport` | `:18080` | gRPC listen address |
 
-### EnvoyFilter Settings (kubernetes/envoy-go.yaml)
+### EnvoyFilter Settings (kubernetes/envoy-filter.yaml)
 
 | Setting | Value | Description |
 |---------|-------|-------------|
@@ -328,7 +328,7 @@ Remove resources in this order to ensure clean teardown:
 ```bash
 # Step 1: Delete application resources
 kubectl delete -f kubernetes/test-httpbin.yaml
-kubectl delete -f kubernetes/envoy-go.yaml
+kubectl delete -f kubernetes/envoy-filter.yaml
 kubectl delete -f kubernetes/deployment.yaml
 
 # Step 2: Delete the Istio ingress gateway (removes the NLB)

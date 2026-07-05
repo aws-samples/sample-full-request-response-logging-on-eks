@@ -14,10 +14,10 @@ provider "kubernetes" {
 }
 
 provider "helm" {
-  kubernetes {
+  kubernetes = {
     host                   = module.eks.cluster_endpoint
     cluster_ca_certificate = base64decode(module.eks.cluster_certificate_authority_data)
-    exec {
+    exec = {
       api_version = "client.authentication.k8s.io/v1beta1"
       command     = "aws"
       args        = ["eks", "get-token", "--cluster-name", module.eks.cluster_name]
@@ -72,8 +72,15 @@ resource "null_resource" "docker_build_push" {
 
   provisioner "local-exec" {
     command = <<-EOT
+      # Authenticate to the private ECR repository (push target)
       aws ecr get-login-password --region ${var.region} | \
         docker login --username AWS --password-stdin ${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com
+
+      # Authenticate to public ECR for base image pulls (golang/alpine).
+      # Public ECR auth is only served from us-east-1 and clears any stale token
+      # that would otherwise cause a 403 Forbidden on public.ecr.aws.
+      aws ecr-public get-login-password --region us-east-1 | \
+        docker login --username AWS --password-stdin public.ecr.aws || docker logout public.ecr.aws
 
       docker buildx build \
         --platform linux/amd64,linux/arm64 \
@@ -186,6 +193,7 @@ module "eks_blueprints_addons" {
       repository    = local.istio_chart_url
       name          = "istio-base"
       namespace     = kubernetes_namespace_v1.istio_system.metadata[0].name
+      postrender    = null
     }
 
     istiod = {
@@ -194,6 +202,7 @@ module "eks_blueprints_addons" {
       repository    = local.istio_chart_url
       name          = "istiod"
       namespace     = kubernetes_namespace_v1.istio_system.metadata[0].name
+      postrender    = null
 
       set = [
         {
